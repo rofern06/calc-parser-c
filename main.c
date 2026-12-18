@@ -9,7 +9,8 @@
  *   factor     := ('-' | '+') factor
  *               | '(' expression ')'
  *               | number
- *               | variable          (x, ans, ...)
+ *               | variable          (x, ans, pi, e)
+ *               | function '(' expression ')'   (sqrt, abs, floor, ceil)
  *
  * A line may also assign:   x = 3 + 4   (ans holds the last result)
  *
@@ -107,6 +108,42 @@ static double parse_factor(Parser *parser)
             parser->p++;
         }
         name[i] = '\0';
+        skip_spaces(parser);
+        if (*parser->p == '(') {
+            /* Function call: sqrt(x), abs(x), floor(x), ceil(x) */
+            parser->p++;
+            double arg = parse_expression(parser);
+            skip_spaces(parser);
+            if (*parser->p != ')') {
+                if (parser->error == NULL)
+                    parser->error = "expected ')' after function argument";
+                return 0;
+            }
+            parser->p++;
+            if (strcmp(name, "sqrt") == 0) {
+                if (arg < 0) {
+                    if (parser->error == NULL)
+                        parser->error = "sqrt of a negative number";
+                    return 0;
+                }
+                return sqrt(arg);
+            }
+            if (strcmp(name, "abs") == 0)
+                return fabs(arg);
+            if (strcmp(name, "floor") == 0)
+                return floor(arg);
+            if (strcmp(name, "ceil") == 0)
+                return ceil(arg);
+            static char fmessage[64];
+            snprintf(fmessage, sizeof fmessage, "unknown function: %s", name);
+            if (parser->error == NULL)
+                parser->error = fmessage;
+            return 0;
+        }
+        if (strcmp(name, "pi") == 0)
+            return 3.141592653589793;
+        if (strcmp(name, "e") == 0)
+            return 2.718281828459045;
         int idx = find_variable(name);
         if (idx < 0) {
             static char message[64];
