@@ -7,7 +7,8 @@ encodes the precedence.
 
 ## Features
 
-- Operators `+  -  *  /  %` with the usual precedence.
+- Operators `+  -  *  /  %  ^` with the usual precedence.
+  `^` is right-associative: `2^3^2 = 512`, and `-2^2 = -4`.
 - Parentheses, decimal numbers, and unary minus/plus (`-5`, `2 * -3`).
 - Clear errors for division/modulo by zero and malformed expressions.
 - Functions `sqrt`, `abs`, `floor`, `ceil` and constants `pi`, `e`.
@@ -52,13 +53,13 @@ error: division by zero
 ```text
 expression := term   { ('+' | '-') term }
 term       := factor { ('*' | '/' | '%') factor }
-factor     := ('-' | '+') factor
-            | '(' expression ')'
-            | number
+factor     := ('-' | '+') factor | power
+power      := primary [ '^' factor ]
+primary    := '(' expression ')' | number | variable | function
 ```
 
 Each rule is one function (`parse_expression`, `parse_term`,
-`parse_factor`). Because `expression` calls `term` and `term` calls
+`parse_factor`, `parse_power`, `parse_primary`). Because `expression` calls `term` and `term` calls
 `factor`, a `*` is always resolved before the surrounding `+` — that is
 where precedence comes from, with no priority table. Parentheses simply
 restart the grammar at `expression`.
@@ -76,5 +77,4 @@ unbalanced parentheses, trailing garbage).
 ## Limitations
 
 - Numbers are `double`s, so results use floating-point arithmetic.
-- No exponent operator yet.
 - Error messages name the problem but not the exact position.

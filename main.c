@@ -6,11 +6,14 @@
  *
  *   expression := term   { ('+' | '-') term }
  *   term       := factor { ('*' | '/' | '%') factor }
- *   factor     := ('-' | '+') factor
- *               | '(' expression ')'
+ *   factor     := ('-' | '+') factor | power
+ *   power      := primary [ '^' factor ]   (right-associative)
+ *   primary    := '(' expression ')'
  *               | number
  *               | variable          (x, ans, pi, e)
  *               | function '(' expression ')'   (sqrt, abs, floor, ceil)
+ *
+ * So -2^2 = -(2^2) = -4, 2^-2 = 0.25 and 2^3^2 = 2^(3^2) = 512.
  *
  * A line may also assign:   x = 3 + 4   (ans holds the last result)
  *
@@ -75,16 +78,10 @@ static void skip_spaces(Parser *parser)
         parser->p++;
 }
 
-/* factor := ('-' | '+') factor | '(' expression ')' | number */
-static double parse_factor(Parser *parser)
+/* primary := '(' expression ')' | number | variable | function */
+static double parse_primary(Parser *parser)
 {
     skip_spaces(parser);
-
-    if (*parser->p == '-' || *parser->p == '+') {
-        char sign = *parser->p++;
-        double value = parse_factor(parser);
-        return sign == '-' ? -value : value;
-    }
 
     if (*parser->p == '(') {
         parser->p++; /* consume '(' */
@@ -166,6 +163,37 @@ static double parse_factor(Parser *parser)
     }
     parser->p = end;
     return value;
+}
+
+/* power := primary [ '^' factor ]
+ * Recursing into factor (not primary) on the right makes ^ associate
+ * to the right and lets the exponent carry a sign: 2^-2. */
+static double parse_factor(Parser *parser);
+
+static double parse_power(Parser *parser)
+{
+    double base = parse_primary(parser);
+    skip_spaces(parser);
+    if (*parser->p != '^')
+        return base;
+    parser->p++;
+    double exponent = parse_factor(parser);
+    if (parser->error != NULL)
+        return 0;
+    return pow(base, exponent);
+}
+
+/* factor := ('-' | '+') factor | power
+ * Unary sign sits above power, so -2^2 means -(2^2). */
+static double parse_factor(Parser *parser)
+{
+    skip_spaces(parser);
+    if (*parser->p == '-' || *parser->p == '+') {
+        char sign = *parser->p++;
+        double value = parse_factor(parser);
+        return sign == '-' ? -value : value;
+    }
+    return parse_power(parser);
 }
 
 /* term := factor { ('*' | '/' | '%') factor } */
