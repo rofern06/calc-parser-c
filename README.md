@@ -1,0 +1,70 @@
+# calc-parser-c
+
+An arithmetic expression calculator in C, built as a learning project
+around one idea: the **recursive descent parser**. Instead of evaluating
+left to right and special-casing operator precedence, the grammar itself
+encodes the precedence.
+
+## Features
+
+- Operators `+  -  *  /  %` with the usual precedence.
+- Parentheses, decimal numbers, and unary minus/plus (`-5`, `2 * -3`).
+- Clear errors for division/modulo by zero and malformed expressions.
+- Two modes: one expression from the command line, or interactive.
+
+## Build and run
+
+```sh
+make
+./calc "2 + 3 * (4 - 1)"   # one expression
+./calc                     # interactive mode, "quit" to exit
+```
+
+Requires a C11 compiler; links against the math library (`-lm`).
+
+## Examples
+
+```text
+$ ./calc "2 + 3 * 4"
+14
+$ ./calc "(2 + 3) * 4"
+20
+$ ./calc 10 / 4
+2.5
+$ ./calc "-(3 + 2)"
+-5
+$ ./calc "1 / 0"
+error: division by zero
+```
+
+## The grammar
+
+```text
+expression := term   { ('+' | '-') term }
+term       := factor { ('*' | '/' | '%') factor }
+factor     := ('-' | '+') factor
+            | '(' expression ')'
+            | number
+```
+
+Each rule is one function (`parse_expression`, `parse_term`,
+`parse_factor`). Because `expression` calls `term` and `term` calls
+`factor`, a `*` is always resolved before the surrounding `+` — that is
+where precedence comes from, with no priority table. Parentheses simply
+restart the grammar at `expression`.
+
+## Tests
+
+```sh
+make test
+```
+
+Runs `tests/run_tests.sh`, which checks results (precedence,
+parentheses, decimals, unary minus) and error cases (division by zero,
+unbalanced parentheses, trailing garbage).
+
+## Limitations
+
+- Numbers are `double`s, so results use floating-point arithmetic.
+- No variables, functions, or exponent operator.
+- Error messages name the problem but not the exact position.

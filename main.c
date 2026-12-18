@@ -1,0 +1,199 @@
+/*
+ * calc - an arithmetic expression calculator in C.
+ *
+ * It evaluates expressions such as:   2 + 3 * (4 - 1)   or   -7 % 3
+ * using a recursive descent parser. The grammar is:
+ *
+ *   expression := term   { ('+' | '-') term }
+ *   term       := factor { ('*' | '/' | '%') factor }
+ *   factor     := ('-' | '+') factor
+ *               | '(' expression ')'
+ *               | number
+ *
+ * Because expression calls term and term calls factor, '*' binds tighter
+ * than '+', and parentheses override everything: precedence falls out of
+ * the structure of the grammar, with no explicit priority table.
+ *
+ * Usage:
+ *   ./calc "2 + 3 * 4"     evaluate one expression
+ *   ./calc                 interactive mode (Ctrl-D or "quit" to exit)
+ */
+
+#define _POSIX_C_SOURCE 200809L
+
+#include <ctype.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+/* Parser state: where we are in the input, and whether an error occurred. */
+typedef struct {
+    const char *p;      /* next character to read */
+    const char *error;  /* error message, or NULL if all is well */
+} Parser;
+
+static double parse_expression(Parser *parser);
+
+static void skip_spaces(Parser *parser)
+{
+    while (*parser->p == ' ' || *parser->p == '\t')
+        parser->p++;
+}
+
+/* factor := ('-' | '+') factor | '(' expression ')' | number */
+static double parse_factor(Parser *parser)
+{
+    skip_spaces(parser);
+
+    if (*parser->p == '-' || *parser->p == '+') {
+        char sign = *parser->p++;
+        double value = parse_factor(parser);
+        return sign == '-' ? -value : value;
+    }
+
+    if (*parser->p == '(') {
+        parser->p++; /* consume '(' */
+        double value = parse_expression(parser);
+        skip_spaces(parser);
+        if (*parser->p != ')') {
+            if (parser->error == NULL)
+                parser->error = "expected ')'";
+            return 0;
+        }
+        parser->p++; /* consume ')' */
+        return value;
+    }
+
+    /* Anything else must be a number. strtod does the hard work and
+     * tells us where the number ends. */
+    char *end;
+    double value = strtod(parser->p, &end);
+    if (end == parser->p) {
+        if (parser->error == NULL)
+            parser->error = "expected a number";
+        return 0;
+    }
+    parser->p = end;
+    return value;
+}
+
+/* term := factor { ('*' | '/' | '%') factor } */
+static double parse_term(Parser *parser)
+{
+    double value = parse_factor(parser);
+
+    for (;;) {
+        skip_spaces(parser);
+        char op = *parser->p;
+        if (op != '*' && op != '/' && op != '%')
+            return value;
+        parser->p++;
+
+        double rhs = parse_factor(parser);
+        if (parser->error != NULL)
+            return 0;
+
+        if (op == '*') {
+            value *= rhs;
+        } else if (rhs == 0) {
+            parser->error = op == '/' ? "division by zero"
+                                       : "modulo by zero";
+            return 0;
+        } else if (op == '/') {
+            value /= rhs;
+        } else {
+            value = fmod(value, rhs);
+        }
+    }
+}
+
+/* expression := term { ('+' | '-') term } */
+static double parse_expression(Parser *parser)
+{
+    double value = parse_term(parser);
+
+    for (;;) {
+        skip_spaces(parser);
+        char op = *parser->p;
+        if (op != '+' && op != '-')
+            return value;
+        parser->p++;
+
+        double rhs = parse_term(parser);
+        if (parser->error != NULL)
+            return 0;
+        value = op == '+' ? value + rhs : value - rhs;
+    }
+}
+
+/* Evaluate a whole string. Returns 1 on success, 0 on error. */
+static int evaluate(const char *input, double *result, const char **error)
+{
+    Parser parser = {input, NULL};
+    double value = parse_expression(&parser);
+    skip_spaces(&parser);
+
+    if (parser.error == NULL && *parser.p != '\0')
+        parser.error = "unexpected trailing characters";
+    if (parser.error != NULL) {
+        *error = parser.error;
+        return 0;
+    }
+    *result = value;
+    return 1;
+}
+
+static int run_one(const char *input)
+{
+    double result;
+    const char *error;
+    if (!evaluate(input, &result, &error)) {
+        fprintf(stderr, "error: %s\n", error);
+        return 1;
+    }
+    /* %g prints 14 instead of 14.000000, but keeps decimals when needed. */
+    printf("%g\n", result);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1) {
+        /* Join all arguments so ./calc 2 + 3 works without quotes. */
+        size_t len = 0;
+        for (int i = 1; i < argc; i++)
+            len += strlen(argv[i]) + 1;
+        char *input = malloc(len + 1);
+        if (input == NULL)
+            return 1;
+        input[0] = '\0';
+        for (int i = 1; i < argc; i++) {
+            strcat(input, argv[i]);
+            strcat(input, " ");
+        }
+        int status = run_one(input);
+        free(input);
+        return status;
+    }
+
+    /* Interactive mode: one expression per line. */
+    char *line = NULL;
+    size_t cap = 0;
+    for (;;) {
+        if (isatty(STDIN_FILENO)) {
+            printf("calc> ");
+            fflush(stdout);
+        }
+        if (getline(&line, &cap, stdin) < 0)
+            break;
+        line[strcspn(line, "\n")] = '\0';
+        if (strcmp(line, "quit") == 0 || strcmp(line, "exit") == 0)
+            break;
+        if (line[0] != '\0')
+            run_one(line);
+    }
+    free(line);
+    return 0;
+}
