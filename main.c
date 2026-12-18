@@ -9,6 +9,9 @@
  *   factor     := ('-' | '+') factor
  *               | '(' expression ')'
  *               | number
+ *               | variable          (x, ans, ...)
+ *
+ * A line may also assign:   x = 3 + 4   (ans holds the last result)
  *
  * Because expression calls term and term calls factor, '*' binds tighter
  * than '+', and parentheses override everything: precedence falls out of
@@ -33,6 +36,35 @@ typedef struct {
     const char *p;      /* next character to read */
     const char *error;  /* error message, or NULL if all is well */
 } Parser;
+
+/* Variable table: simple linear search, plenty for a calculator. */
+#define MAX_VARIABLES 64
+typedef struct {
+    char name[32];
+    double value;
+} Variable;
+static Variable variables[MAX_VARIABLES];
+static int variable_count = 0;
+
+static int find_variable(const char *name)
+{
+    for (int i = 0; i < variable_count; i++)
+        if (strcmp(variables[i].name, name) == 0)
+            return i;
+    return -1;
+}
+
+static void set_variable(const char *name, double value)
+{
+    int i = find_variable(name);
+    if (i < 0 && variable_count < MAX_VARIABLES) {
+        i = variable_count++;
+        strncpy(variables[i].name, name, sizeof variables[i].name - 1);
+        variables[i].name[sizeof variables[i].name - 1] = '\0';
+    }
+    if (i >= 0)
+        variables[i].value = value;
+}
 
 static double parse_expression(Parser *parser);
 
@@ -64,6 +96,26 @@ static double parse_factor(Parser *parser)
         }
         parser->p++; /* consume ')' */
         return value;
+    }
+
+    if (isalpha((unsigned char)*parser->p) || *parser->p == '_') {
+        char name[32];
+        size_t i = 0;
+        while (isalnum((unsigned char)*parser->p) || *parser->p == '_') {
+            if (i < sizeof name - 1)
+                name[i++] = *parser->p;
+            parser->p++;
+        }
+        name[i] = '\0';
+        int idx = find_variable(name);
+        if (idx < 0) {
+            static char message[64];
+            snprintf(message, sizeof message, "undefined variable: %s", name);
+            if (parser->error == NULL)
+                parser->error = message;
+            return 0;
+        }
+        return variables[idx].value;
     }
 
     /* Anything else must be a number. strtod does the hard work and
@@ -132,6 +184,28 @@ static double parse_expression(Parser *parser)
 static int evaluate(const char *input, double *result, const char **error)
 {
     Parser parser = {input, NULL};
+
+    /* Assignment?  name = expression   (lookahead, backtrack if not) */
+    const char *save = parser.p;
+    skip_spaces(&parser);
+    char assign_name[32] = "";
+    if (isalpha((unsigned char)*parser.p) || *parser.p == '_') {
+        size_t i = 0;
+        while (isalnum((unsigned char)*parser.p) || *parser.p == '_') {
+            if (i < sizeof assign_name - 1)
+                assign_name[i++] = *parser.p;
+            parser.p++;
+        }
+        assign_name[i] = '\0';
+        skip_spaces(&parser);
+        if (*parser.p != '=')
+            assign_name[0] = '\0'; /* not an assignment after all */
+        else
+            parser.p++; /* consume '=' */
+    }
+    if (assign_name[0] == '\0')
+        parser.p = save;
+
     double value = parse_expression(&parser);
     skip_spaces(&parser);
 
@@ -141,6 +215,9 @@ static int evaluate(const char *input, double *result, const char **error)
         *error = parser.error;
         return 0;
     }
+    if (assign_name[0] != '\0')
+        set_variable(assign_name, value);
+    set_variable("ans", value);
     *result = value;
     return 1;
 }
@@ -160,6 +237,7 @@ static int run_one(const char *input)
 
 int main(int argc, char **argv)
 {
+    set_variable("ans", 0);
     if (argc > 1) {
         /* Join all arguments so ./calc 2 + 3 works without quotes. */
         size_t len = 0;

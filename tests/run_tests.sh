@@ -40,6 +40,21 @@ check_error "2 +"
 check_error "(2 + 3"
 check_error "2 & 3"
 check_error "hello"
+check_error "undefined_var + 1"
+
+# Variables need a session: feed several lines, compare all output.
+session_out=$(printf 'x = 3 + 4\nx * 2\nans + 1\ny = x + ans\ny\n' | "$CALC")
+session_expected='7
+14
+15
+22
+22'
+if [ "$session_out" = "$session_expected" ]; then
+    echo "ok   variables + ans session"
+else
+    echo "FAIL variables session -> got: $session_out"
+    fail=1
+fi
 
 if [ "$fail" -eq 0 ]; then
     echo "All tests passed."

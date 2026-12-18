@@ -10,6 +10,8 @@ encodes the precedence.
 - Operators `+  -  *  /  %` with the usual precedence.
 - Parentheses, decimal numbers, and unary minus/plus (`-5`, `2 * -3`).
 - Clear errors for division/modulo by zero and malformed expressions.
+- Variables: `x = 3 + 4`, then use `x` in later expressions
+  (interactive mode). `ans` always holds the last result.
 - Two modes: one expression from the command line, or interactive.
 
 ## Build and run
@@ -33,6 +35,11 @@ $ ./calc 10 / 4
 2.5
 $ ./calc "-(3 + 2)"
 -5
+$ ./calc
+calc> x = 3 + 4
+7
+calc> x * ans
+49
 $ ./calc "1 / 0"
 error: division by zero
 ```
@@ -66,5 +73,5 @@ unbalanced parentheses, trailing garbage).
 ## Limitations
 
 - Numbers are `double`s, so results use floating-point arithmetic.
-- No variables, functions, or exponent operator.
+- No functions or exponent operator yet.
 - Error messages name the problem but not the exact position.
